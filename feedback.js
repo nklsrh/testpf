@@ -5,6 +5,27 @@
 var FEEDBACK_WEBHOOK_KEY = "feedbackWebhook";
 var FEEDBACK_MAX_PER_DAY = 5;
 
+// The conversation the game shows inside TELL THE DEVELOPER (SCInbox): {"m": [{id, t, f, x, g, gt, gc}]} in the
+// player's read-only data, which the client can read and only the server writes. f is "you" for what the player
+// sent (added here) or "dev" for a reply (supercricketu-fresh Tools/support/inbox_reply.py, which also writes g, gt
+// and gc for a support gift sent with it). Only the newest INBOX_MAX are kept.
+var INBOX_KEY = "inbox";
+var INBOX_MAX = 40;
+
+function inboxAppend(playFabId, message) {
+    var data = server.GetUserReadOnlyData({ PlayFabId: playFabId, Keys: [INBOX_KEY] }).Data || {};
+    var thread = { m: [] };
+    if (data[INBOX_KEY]) {
+        try { thread = JSON.parse(data[INBOX_KEY].Value) || thread; } catch (e) { thread = { m: [] }; }
+    }
+    if (!thread.m) thread.m = [];
+    thread.m.push(message);
+    thread.m = thread.m.slice(-INBOX_MAX);
+    var update = {};
+    update[INBOX_KEY] = JSON.stringify(thread);
+    server.UpdateUserReadOnlyData({ PlayFabId: playFabId, Data: update });
+}
+
 handlers.submitFeedback = function(args) {
     args = args || {};
 
@@ -43,6 +64,15 @@ handlers.submitFeedback = function(args) {
 
     server.WritePlayerEvent({ PlayFabId: currentPlayerId, EventName: "feedback_submitted", Body: report });
 
+    // Filed either way: a thread that cannot be written only costs the player seeing their message in it.
+    if (report.message) {
+        try {
+            inboxAppend(currentPlayerId, { id: now.toString(36), t: now, f: "you", x: report.message });
+        } catch (e) {
+            log.error("submitFeedback: inbox append failed", { error: String(e) });
+        }
+    }
+
     var title = server.GetTitleInternalData({ Keys: [FEEDBACK_WEBHOOK_KEY] });
     var webhook = title.Data ? title.Data[FEEDBACK_WEBHOOK_KEY] : null;
     if (!webhook) return { ok: true, forwarded: false };
@@ -55,6 +85,7 @@ handlers.submitFeedback = function(args) {
     var content = header
         + (report.context ? "\n> " + report.context : "")
         + (report.message ? "\n\n" + report.message : "\n\n_(no message)_");
+    if (report.message) content += "\n\nReply: `python3 Tools/support/inbox_reply.py " + currentPlayerId + " \"...\"`";
 
     var payload = { content: clip(content, 1990), allowed_mentions: { parse: [] } };
     var logText = clip(args.log, 3800);
