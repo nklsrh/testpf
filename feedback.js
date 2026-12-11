@@ -59,7 +59,9 @@ handlers.submitFeedback = function(args) {
         screen: clip(args.screen, 64),
         session: args.session | 0,
         matches: args.matches | 0,
-        spender: !!args.spender
+        spender: !!args.spender,
+        // Kept in PlayFab only: the Discord post stays short.
+        log: clip(args.log, 3800)
     };
 
     server.WritePlayerEvent({ PlayFabId: currentPlayerId, EventName: "feedback_submitted", Body: report });
@@ -88,8 +90,6 @@ handlers.submitFeedback = function(args) {
     if (report.message) content += "\n\nReply: `python3 Tools/support/inbox_reply.py " + currentPlayerId + " \"...\"`";
 
     var payload = { content: clip(content, 1990), allowed_mentions: { parse: [] } };
-    var logText = clip(args.log, 3800);
-    if (logText) payload.embeds = [{ title: "Recent log", description: "```\n" + logText + "\n```" }];
 
     try {
         http.request(webhook, "post", JSON.stringify(payload), "application/json");
