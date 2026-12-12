@@ -79,15 +79,32 @@ handlers.submitFeedback = function(args) {
     var webhook = title.Data ? title.Data[FEEDBACK_WEBHOOK_KEY] : null;
     if (!webhook) return { ok: true, forwarded: false };
 
+    // Account age, validated spend and country come from the player's PlayFab profile; a failed lookup only drops them.
+    var days = null, cents = 0, country = "";
+    try {
+        var profile = server.GetPlayerProfile({
+            PlayFabId: currentPlayerId,
+            ProfileConstraints: { ShowCreated: true, ShowLocations: true, ShowTotalValueToDateInUsd: true }
+        }).PlayerProfile || {};
+        if (profile.Created) days = Math.floor((now - Date.parse(profile.Created)) / 86400000) + 1;
+        cents = profile.TotalValueToDateInUSD || 0;
+        if (profile.Locations && profile.Locations.length) country = profile.Locations[0].CountryCode || "";
+    } catch (e) {
+        log("feedback profile lookup failed: " + e);
+    }
+
     var urgent = report.category === "LostProgress" || report.category === "Purchase";
-    var header = (urgent ? "🚨 " : "") + "**" + report.category + "** · " + report.mood + " · v" + report.version
-        + " · " + report.platform + " · " + report.device
-        + "\nPlayer `" + currentPlayerId + "` · session " + report.session + " · " + report.matches + " matches"
-        + (report.spender ? " · 💰 spender" : "") + " · from " + report.origin + " on " + report.screen;
-    var content = header
+    var line1 = (urgent ? "🚨 " : "") + "**" + report.category + "** · v" + report.version
+        + " · from " + report.origin + " on " + report.screen
+        + (report.category === "Bug" && report.device ? " · " + report.device : "");
+    var line2 = "`" + currentPlayerId + "`"
+        + (days != null ? " · day " + days : "")
+        + " · " + report.matches + " matches · session " + report.session
+        + (cents > 0 ? " · $" + (cents / 100).toFixed(2) + " spent" : (report.spender ? " · 💰 spender" : ""))
+        + (country ? " · " + country : "");
+    var content = line1 + "\n" + line2
         + (report.context ? "\n> " + report.context : "")
         + (report.message ? "\n\n" + report.message : "\n\n_(no message)_");
-    if (report.message) content += "\n\nReply: `python3 Tools/support/inbox_reply.py " + currentPlayerId + " \"...\"`";
 
     var payload = { content: clip(content, 1990), allowed_mentions: { parse: [] } };
 
