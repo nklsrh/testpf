@@ -100,7 +100,7 @@ handlers.submitFeedback = function(args) {
     var line2 = "`" + currentPlayerId + "`"
         + (days != null ? " · day " + days : "")
         + " · " + report.matches + " matches · session " + report.session
-        + (cents > 0 ? " · $" + (cents / 100).toFixed(2) + " spent" : (report.spender ? " · 💰 spender" : ""))
+        + (cents > 0 || report.spender ? " · 💰" + (cents > 0 ? " $" + (cents / 100).toFixed(2) : " spender") : "")
         + (country ? " · " + country : "");
     var content = line1 + "\n" + line2
         + (report.context ? "\n> " + report.context : "")
