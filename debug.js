@@ -49,10 +49,12 @@ handlers.DebugSetCurrency = function(args)
 	{
 		var paid = paidCents();
 
-		// A balance edited in before this guard existed - flagged whichever way this push goes, left for review.
-		if (isAbsurdBalance(cur, balance, paid))
+		// A balance edited in before this guard existed - flagged whichever way this push goes, left for review. Far past
+		// absurd, before or after this push, it is confirmed.
+		if (isAbsurdBalance(cur, balance, paid) || isConfirmedBalance(cur, amt, paid))
 		{
-			flagSuspect(cur + "_absurd_balance", { balance: balance, paidCents: paid });
+			var confirmed = isConfirmedBalance(cur, balance, paid) || isConfirmedBalance(cur, amt, paid);
+			flagSuspect(cur + "_absurd_balance", { balance: balance, pushed: amt, paidCents: paid }, false, confirmed);
 		}
 
 		if (delta > 0) delta = budgetIncrease(cur, delta, paid);

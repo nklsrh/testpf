@@ -20,10 +20,14 @@ var CR_PER_PAID_CENT = 10;        // that gold converted at 15 CR each
 var EC_MAX_BALANCE = 20;          // fallback when PlayFab reports no recharge max for event energy
 var GD_ABSURD = 20000;            // a balance no non-payer can reach: flag on sight
 var CR_ABSURD = 5000000;
+var GD_CONFIRMED = 100000;        // five times absurd and 250 days of the most free gold: only an edited save gets here
+var CR_CONFIRMED = 50000000;      // ten times absurd, over 800 days of the most free coins
 var MAX_OFFLINE_DAYS = 14;        // the most days of earnings one sync is allowed to carry before it's flagged
 var GUARDED_CURRENCIES = { "CR": true, "GD": true, "EC": true, "MR": true };
 
-var SUSPECT_STAT = "Suspect";     // server-written flag the client filters public boards on
+var SUSPECT_STAT = "Suspect";     // server-written flag the client filters public boards on: 1 suspected, 2 confirmed
+var SUSPECT_CONFIRMED = 2;        // confirmed cheater: set here for a balance past the CONFIRMED lines, or by hand with
+                                  // Tools/support/cheaters.py in the game repo. Boards hide both levels; analytics drop both.
 var LEDGER_KEY = "acLedger_";     // + currency. Internal data: the client can neither read nor write it. One key per
                                   // currency because the client pushes CR and GD in parallel executions.
 var FLAG_KEY = "acFlag";
@@ -56,7 +60,8 @@ function paidCents()
 
 // Records why a player looks wrong and raises the public-board flag. Never blocks anything by itself. watchOnly records
 // the reason under "watch" without raising the flag or counting towards it, for signals new players trip legitimately.
-function flagSuspect(reason, detail, watchOnly)
+// confirmed raises the flag to SUSPECT_CONFIRMED, also for a player already flagged as suspected.
+function flagSuspect(reason, detail, watchOnly, confirmed)
 {
 	var flag = readInternal(FLAG_KEY) || { reasons: {}, first: new Date().toISOString(), count: 0 };
 	if (watchOnly)
@@ -66,20 +71,23 @@ function flagSuspect(reason, detail, watchOnly)
 		writeInternal(FLAG_KEY, flag);
 		return;
 	}
-	var alreadyFlagged = flag.count > 0;
+	var oldLevel = flag.level || (flag.count > 0 ? 1 : 0);   // flags from before levels were all suspected
+	var level = Math.max(oldLevel, confirmed ? SUSPECT_CONFIRMED : 1);
 	flag.reasons[reason] = detail;
 	flag.last = new Date().toISOString();
 	flag.count += 1;
+	flag.level = level;
+	if (level > oldLevel && confirmed) flag.confirmed = new Date().toISOString();
 	writeInternal(FLAG_KEY, flag);
 
-	// A flagged player keeps pushing, so this runs repeatedly; the board flag only needs raising once.
-	if (alreadyFlagged) return;
+	// A flagged player keeps pushing, so this runs repeatedly; the board flag only changes when the level rises.
+	if (level === oldLevel) return;
 
 	server.UpdatePlayerStatistics({
 		PlayFabId: currentPlayerId,
-		Statistics: [{ StatisticName: SUSPECT_STAT, Value: 1 }]
+		Statistics: [{ StatisticName: SUSPECT_STAT, Value: level }]
 	});
-	log.info("suspect " + reason + " " + JSON.stringify(detail));
+	log.info((level === SUSPECT_CONFIRMED ? "cheater " : "suspect ") + reason + " " + JSON.stringify(detail));
 }
 
 // Records an increase against the player's allowance and flags them past it. Never trims: the whole increase is
@@ -130,6 +138,14 @@ function isAbsurdBalance(cur, balance, paid)
 	return false;
 }
 
+// True when a balance is far past even isAbsurdBalance: no free play could reach it, so the player is a confirmed cheater.
+function isConfirmedBalance(cur, balance, paid)
+{
+	if (cur === GOLD_VC) return balance > GD_CONFIRMED + paid * GD_PER_PAID_CENT;
+	if (cur === CASH_VC) return balance > CR_CONFIRMED + paid * CR_PER_PAID_CENT;
+	return false;
+}
+
 // Run per player from a Scheduled Task over a segment (e.g. "All Players" or "Active last 7 days") to flag balances that
 // were edited in before the guard went live. Flags only; rolling balances back is a separate, deliberate step.
 handlers.AuditCurrency = function(args)
@@ -142,6 +158,7 @@ handlers.AuditCurrency = function(args)
 	var paid = paidCents();
 	if (!isAbsurdBalance(GOLD_VC, gd, paid) && !isAbsurdBalance(CASH_VC, cr, paid)) return { flagged: false };
 
-	flagSuspect("audit_absurd_balance", { gd: gd, cr: cr, paidCents: paid });
+	var confirmed = isConfirmedBalance(GOLD_VC, gd, paid) || isConfirmedBalance(CASH_VC, cr, paid);
+	flagSuspect("audit_absurd_balance", { gd: gd, cr: cr, paidCents: paid }, false, confirmed);
 	return { flagged: true };
 };
