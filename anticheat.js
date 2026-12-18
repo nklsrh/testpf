@@ -71,17 +71,28 @@ function flagSuspect(reason, detail, watchOnly, confirmed)
 		writeInternal(FLAG_KEY, flag);
 		return;
 	}
-	var oldLevel = flag.level || (flag.count > 0 ? 1 : 0);   // flags from before levels were all suspected
+	var oldLevel = flag.level != null ? flag.level : (flag.count > 0 ? 1 : 0);   // flags from before levels were all suspected
 	var level = Math.max(oldLevel, confirmed ? SUSPECT_CONFIRMED : 1);
+	// A level set by hand (cheaters.py set) stands: the server keeps noting reasons but never moves it.
+	if (flag.manual != null) level = flag.manual;
 	flag.reasons[reason] = detail;
 	flag.last = new Date().toISOString();
 	flag.count += 1;
-	flag.level = level;
-	if (level > oldLevel && confirmed) flag.confirmed = new Date().toISOString();
-	writeInternal(FLAG_KEY, flag);
 
 	// A flagged player keeps pushing, so this runs repeatedly; the board flag only changes when the level rises.
-	if (level === oldLevel) return;
+	if (level === oldLevel)
+	{
+		writeInternal(FLAG_KEY, flag);
+		return;
+	}
+
+	// CR and GD push in parallel executions that both read acFlag, so the other may already have raised the board
+	// further: never write it lower than it stands (the statistic keeps the last value written).
+	var board = server.GetPlayerStatistics({ PlayFabId: currentPlayerId, StatisticNames: [SUSPECT_STAT] }).Statistics || [];
+	if (flag.manual == null && board.length > 0 && board[0].Value > level) level = board[0].Value;
+	flag.level = level;
+	if (level === SUSPECT_CONFIRMED && oldLevel < SUSPECT_CONFIRMED) flag.confirmed = new Date().toISOString();
+	writeInternal(FLAG_KEY, flag);
 
 	server.UpdatePlayerStatistics({
 		PlayFabId: currentPlayerId,
