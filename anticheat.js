@@ -107,7 +107,7 @@ function flagSuspect(reason, detail, watchOnly, confirmed)
 function budgetIncrease(cur, delta, paid)
 {
 	var key = LEDGER_KEY + cur;
-	var ledger = readInternal(key) || { day: 0, used: 0, paidSeen: 0, span: 1 };
+	var ledger = readInternal(key) || { day: 0, used: 0, paidSeen: 0, paidToday: 0, span: 1 };
 	var today = Math.floor(Date.now() / 86400000); // days since 1970, so days between syncs is a subtraction
 	if (ledger.day !== today)
 	{
@@ -116,13 +116,16 @@ function budgetIncrease(cur, delta, paid)
 		ledger.span = ledger.day > 0 ? Math.min(MAX_OFFLINE_DAYS, Math.max(1, today - ledger.day)) : 1;
 		ledger.day = today;
 		ledger.used = 0;
+		ledger.paidToday = 0;
 	}
 	var span = ledger.span || 1;
 
+	// used adds up all day, so the spend that raises its cap has to as well: several purchases in one day all count.
 	var newPaid = Math.max(0, paid - ledger.paidSeen);
+	ledger.paidToday = (ledger.paidToday || 0) + newPaid;   // missing in ledgers from before this field
 	var soft = (cur === GOLD_VC ? GD_DAILY_SOFT : CR_DAILY_SOFT) * span;
 	var hard = (cur === GOLD_VC ? GD_DAILY_HARD : CR_DAILY_HARD) * span;
-	var paidBonus = Math.ceil(newPaid * (cur === GOLD_VC ? GD_PER_PAID_CENT : CR_PER_PAID_CENT));
+	var paidBonus = Math.ceil(ledger.paidToday * (cur === GOLD_VC ? GD_PER_PAID_CENT : CR_PER_PAID_CENT));
 
 	ledger.used += delta;
 	if (newPaid > 0) ledger.paidSeen = paid;
@@ -132,7 +135,7 @@ function budgetIncrease(cur, delta, paid)
 	{
 		flagSuspect(cur + "_over_hard_cap", { asked: delta, window: ledger.used, days: span, paidCents: paid });
 	}
-	else if (ledger.used > soft && newPaid === 0)
+	else if (ledger.used > soft && ledger.paidToday === 0)
 	{
 		// Watch only: most players past the soft cap are new accounts on their first day (median 69k CR, 1 Nov).
 		flagSuspect(cur + "_over_soft_cap", { window: ledger.used, days: span, paidCents: paid }, true);
