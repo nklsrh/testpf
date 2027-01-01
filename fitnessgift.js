@@ -3,7 +3,10 @@
 // with the id. This decides whether the claim stands; the refill itself is save data, so the client applies it on ok.
 //
 // The gifts live in Title Internal Data, which clients cannot read:
-//   fitness_gifts = {"gifts": [{"id": "fit-1223-a7k", "made": "<ISO>", "until": "<ISO>", "stopped": false}]}
+//   fitness_gifts = {"gifts": [{"id": "fit-1223-a7k", "made": "<ISO>", "until": "<ISO>", "stopped": false,
+//                              "label": "THANKS FOR SHARING", "line": "You brought a friend. Enjoy!"}]}
+// label and line are the words the game shows with the refill, both optional: the link never carries them, so nobody can
+// put their own words on a gift.
 //
 // Gifts cannot be stockpiled: only the newest live gift can be claimed (fitness_gift.py also stops the others when it
 // makes one), each player claims a gift once, and at most one gift every FITNESS_GIFT_GAP_HOURS whichever gift it was.
@@ -72,5 +75,5 @@ handlers.claimFitnessGift = function (args) {
         EventName: "fitness_gift_claimed",
         Body: { giftId: giftId, fitness: Number(args.fitness) || 0, max: Number(args.max) || 0 }
     });
-    return { ok: true, giftId: giftId, until: gift.until };
+    return { ok: true, giftId: giftId, until: gift.until, label: String(gift.label || ""), line: String(gift.line || "") };
 };
